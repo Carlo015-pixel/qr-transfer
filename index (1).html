@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ml">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QR File Transfer</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px system-ui,sans-serif;max-width:480px;margin:auto;padding:16px}
+button,input{font:inherit;padding:10px;margin:4px 0}
+#qr{background:#fff;padding:16px;display:none}
+#qr svg{width:100%;height:auto;display:block}
+video{width:100%}
+progress{width:100%}
+</style>
+<h2>QR File Transfer</h2>
+<h3>Send</h3>
+<input type="file" id="file">
+<div id="qr"></div>
+<p id="ss"></p>
+<h3>Receive</h3>
+<button id="start">Camera on aakku</button>
+<video id="v" playsinline muted></video>
+<progress id="pg" value="0" max="1"></progress>
+<p id="rs"></p>
+<p><a id="dl"></a></p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const SIZE=500;
+let timer;
+$('file').onchange=e=>{
+  const f=e.target.files[0];
+  if(!f)return;
+  clearInterval(timer);
+  if(f.size>2e6){$('ss').textContent='2 MB-il thazhe ulla file edukku.';$('qr').style.display='none';return}
+  const r=new FileReader();
+  r.onload=()=>{
+    const data=r.result.split(',')[1]||'';
+    const n=Math.ceil(data.length/SIZE),id=Date.now().toString(36);
+    let i=0;
+    $('qr').style.display='block';
+    const show=()=>{
+      const q=qrcode(0,'L');
+      q.addData(['QF',id,i,n,encodeURIComponent(f.name),data.slice(i*SIZE,(i+1)*SIZE)].join('|'));
+      q.make();
+      $('qr').innerHTML=q.createSvgTag({cellSize:4,margin:0,scalable:true});
+      $('ss').textContent=`${i+1} / ${n}`;
+      i=(i+1)%n;
+    };
+    show();
+    timer=setInterval(show,250);
+  };
+  r.readAsDataURL(f);
+};
+
+let cur,parts,got,done,on=false;
+const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
+function read(text){
+  const [tag,id,i,n,name,d]=text.split('|');
+  if(tag!=='QF'||d===undefined)return;
+  if(id!==cur){cur=id;parts=Array(+n);got=0;done=false;$('dl').textContent=''}
+  if(parts[+i]!==undefined||done)return;
+  parts[+i]=d;got++;
+  $('pg').value=got/+n;
+  $('rs').textContent=`${got} / ${n} kitti`;
+  if(got===+n){
+    done=true;
+    const bytes=Uint8Array.from(atob(parts.join('')),ch=>ch.charCodeAt(0));
+    const fname=decodeURIComponent(name);
+    $('dl').href=URL.createObjectURL(new Blob([bytes]));
+    $('dl').download=fname;
+    $('dl').textContent='Save '+fname;
+  }
+}
+function scan(){
+  const v=$('v');
+  if(v.videoWidth){
+    c.width=v.videoWidth;c.height=v.videoHeight;
+    x.drawImage(v,0,0);
+    const res=jsQR(x.getImageData(0,0,c.width,c.height).data,c.width,c.height);
+    if(res)read(res.data);
+  }
+  requestAnimationFrame(scan);
+}
+$('start').onclick=async()=>{
+  if(on)return;
+  try{
+    $('v').srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    await $('v').play();
+    on=true;scan();
+  }catch(e){$('rs').textContent='Camera open aayilla. Permission kodukku, allenkil Chrome-il thurakku.'}
+};
+</script>
+</html>
